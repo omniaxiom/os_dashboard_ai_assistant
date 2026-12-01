@@ -101,14 +101,11 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
     
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
-    
     - name: Start services with docker compose
       run: |
         mkdir -p data logs file_cache
         chmod 777 data logs file_cache
-        docker compose up -d --profile default
+        docker compose --profile default up -d --build app
     
     - name: Wait for API to be ready
       run: |
@@ -124,7 +121,7 @@ jobs:
           elapsed=$((elapsed + 5))
         done
         echo "✗ API did not become healthy within ${timeout}s"
-        docker compose logs app
+        docker compose --profile default logs app
         exit 1
     
     - name: Health check
@@ -132,7 +129,7 @@ jobs:
         response=$(curl -sf http://localhost:8000/health || curl -sf http://localhost:8000/api/health || echo "FAILED")
         if [ "$response" = "FAILED" ]; then
           echo "✗ Health check failed"
-          docker compose logs app
+          docker compose --profile default logs app
           exit 1
         fi
         echo "✓ Health check passed"
@@ -141,7 +138,7 @@ jobs:
     - name: Stop services
       if: always()
       run: |
-        docker compose down -v
+        docker compose --profile default down -v
 
   debian_parity_smoke:
     name: Debian Parity Smoke Test

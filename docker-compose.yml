@@ -9,6 +9,7 @@ version: '3.8'
 services:
   # Main OS Dashboard Application
   app:
+    image: os-dashboard-ai-assistant:local
     build:
       context: .
       dockerfile: Dockerfile
