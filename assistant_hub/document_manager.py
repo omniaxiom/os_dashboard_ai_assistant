@@ -104,11 +104,12 @@ def upload_document(
         if not is_valid:
             return False, error, None
 
-        # Ensure project exists
-        project = Project(
-            name=project_name, description="", status="active", priority="MEDIUM"
-        )
-        db_upsert_project(conn, project)
+        # Ensure project exists without overwriting existing metadata or owner
+        if conn.execute("SELECT 1 FROM projects WHERE name = ?", (project_name,)).fetchone() is None:
+            project = Project(
+                name=project_name, description="", status="active", priority="MEDIUM"
+            )
+            db_upsert_project(conn, project)
 
         # Get destination directory
         dest_dir = get_document_directory(project_name, doc_type)

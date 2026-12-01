@@ -2801,15 +2801,17 @@ def db_upsert_project(conn: sqlite3.Connection, proj: Optional[Project] = None, 
     if proj is None:
         proj = Project(**kwargs)
 
-    # Default user_id fallback for older callers
-    user_id = getattr(proj, "user_id", None) or kwargs.get("user_id") or "demo"
+    explicit_user_id = getattr(proj, "user_id", None) or kwargs.get("user_id")
 
     c.execute("SELECT user_id FROM projects WHERE name = ?", (proj.name,))
     existing_row = c.fetchone()
     if existing_row is not None:
-        existing_owner = existing_row[0] or "demo"
-        if str(existing_owner) != str(user_id):
+        existing_owner = str(existing_row[0] or "demo")
+        if explicit_user_id is not None and existing_owner != str(explicit_user_id):
             raise PermissionError(f"Project '{proj.name}' belongs to another user")
+        user_id = str(explicit_user_id) if explicit_user_id is not None else existing_owner
+    else:
+        user_id = str(explicit_user_id or "demo")
 
     c.execute(
         """

@@ -381,3 +381,14 @@ class TestProjectMultiUserIsolation:
             hub_db.db_upsert_project(conn, loaded)
         alice_after = client.get("/api/projects/SecretRoadmap", headers=alice_headers)
         assert alice_after.status_code == 200 and alice_after.json()["description"] == "Alice updated on desktop"
+
+        # Unscoped local callers (user_id=None) preserve existing owner; explicit wrong user_id raises
+        with api_db.db_session() as conn:
+            hub_db.db_upsert_project(conn, hub_db.Project(name="SecretRoadmap", description="Desktop unscoped"))
+            with pytest.raises(PermissionError):
+                hub_db.db_upsert_project(
+                    conn,
+                    hub_db.Project(name="SecretRoadmap", description="Bob spoof", user_id="bob-2"),
+                )
+        alice_final = client.get("/api/projects/SecretRoadmap", headers=alice_headers)
+        assert alice_final.status_code == 200 and alice_final.json()["description"] == "Desktop unscoped"
