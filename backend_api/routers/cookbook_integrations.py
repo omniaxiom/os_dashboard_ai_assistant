@@ -10,8 +10,11 @@ All integrations are MIT licensed and safe for commercial use.
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
+import logging
 import sys
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # Add project root to path
 project_root = Path(__file__).parent.parent.parent
@@ -31,7 +34,7 @@ try:
     INTEGRATIONS_AVAILABLE = True
 except ImportError as e:
     INTEGRATIONS_AVAILABLE = False
-    print(f"⚠️  Warning: Cookbook integrations not fully available: {e}")
+    logger.warning("Cookbook integrations not fully available: %s", e)
 
 
 # Request/Response Models

@@ -122,7 +122,7 @@ class TestDirectoryManagement(unittest.TestCase):
 
         mock_ensure.assert_called_once()
         assert isinstance(path, Path)
-        assert str(path).endswith('integrations/subdir/file.txt')
+        assert path.as_posix().endswith('integrations/subdir/file.txt')
 
     @patch('config.config.ensure_data_directories')
     def test_get_attachment_path(self, mock_ensure):
@@ -131,7 +131,7 @@ class TestDirectoryManagement(unittest.TestCase):
 
         mock_ensure.assert_called_once()
         assert isinstance(path, Path)
-        assert str(path).endswith('attachments/images/photo.jpg')
+        assert path.as_posix().endswith('attachments/images/photo.jpg')
 
 
 class TestPathConstants(unittest.TestCase):
