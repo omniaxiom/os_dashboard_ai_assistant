@@ -144,20 +144,20 @@ def _ensure_e2e_token() -> str:
     from backend_api.db import db_session
     from backend_api.security import AuthUser, create_access_token, hash_password
 
-    uid = uuid.uuid4().hex[:10]
-    user_id = str(uuid.uuid4())
-    email = f"e2e_{uid}@osdashboard.io"
+    uid = "e2e_default"
+    user_id = "e2e-test-user"
+    email = "e2e_default@osdashboard.io"
     now = datetime.now().isoformat(timespec="seconds")
     with db_session() as db:
         db.execute(
             """
-            INSERT INTO users (
+            INSERT OR IGNORE INTO users (
                 id, email, display_name, password_hash, is_admin, environment,
                 disabled, created_at, last_login, tenant_id, workspace_id
             )
             VALUES (?, ?, ?, ?, 0, 'demo', 0, ?, NULL, 'default-tenant', 'default-workspace')
             """,
-            (user_id, email, f"e2e_{uid}", hash_password("e2e-test-password-123"), now),
+            (user_id, email, uid, hash_password("e2e-test-password-123"), now),
         )
         db.commit()
     user = AuthUser(

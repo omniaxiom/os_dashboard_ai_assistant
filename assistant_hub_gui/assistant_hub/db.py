@@ -2792,6 +2792,13 @@ def db_upsert_project(conn: sqlite3.Connection, proj: Optional[Project] = None, 
     # Default user_id fallback for older callers
     user_id = getattr(proj, "user_id", None) or kwargs.get("user_id") or "demo"
 
+    c.execute("SELECT user_id FROM projects WHERE name = ?", (proj.name,))
+    existing_row = c.fetchone()
+    if existing_row is not None:
+        existing_owner = existing_row[0] or "demo"
+        if str(existing_owner) != str(user_id):
+            raise PermissionError(f"Project '{proj.name}' belongs to another user")
+
     c.execute(
         """
         INSERT INTO projects (name, description, status, priority, order_num, user_id)
@@ -2802,6 +2809,7 @@ def db_upsert_project(conn: sqlite3.Connection, proj: Optional[Project] = None, 
             priority = excluded.priority,
             order_num = excluded.order_num,
             user_id = excluded.user_id
+        WHERE projects.user_id = excluded.user_id OR projects.user_id IS NULL
         """,
         (proj.name, proj.description, proj.status, proj.priority, proj.order_num, user_id),
     )

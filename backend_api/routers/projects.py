@@ -237,6 +237,15 @@ def _project_exists(conn, project_name: str, user_id: str) -> bool:
     return cursor.fetchone() is not None
 
 
+def _project_owner(conn, project_name: str) -> Optional[str]:
+    cursor = conn.execute("SELECT user_id FROM projects WHERE name = ?", (project_name,))
+    row = cursor.fetchone()
+    if row is None:
+        return None
+    owner = row["user_id"] if hasattr(row, "keys") else row[0]
+    return str(owner) if owner is not None else "demo"
+
+
 def _serialize_links(links) -> List[ProjectLinkResponse]:
     payload: List[ProjectLinkResponse] = []
     for link in links:
@@ -668,6 +677,7 @@ async def list_project_ledger(project: Optional[str] = None, limit: int = 50, us
             if project and not _project_exists(db, project, user.id):
                 raise HTTPException(status_code=404, detail="Project not found")
             events = db_list_project_events(db, project_id=project, limit=safe_limit)
+            events = [evt for evt in events if (evt.get("user_id") or "demo") == user.id]
         return _serialize_events(events)
     except HTTPException:
         raise
@@ -690,7 +700,7 @@ async def get_project_count():
 async def list_project_intelligence(user: AuthUser = Depends(get_current_user)):
     """Return calculated project intelligence/health metrics."""
     with db_session() as db:
-        cursor = db.execute("SELECT name FROM projects ORDER BY order_num, name")
+        cursor = db.execute("SELECT name FROM projects WHERE user_id = ? ORDER BY order_num, name", (user.id,))
         project_rows = cursor.fetchall()
         tasks_map = _group_tasks_by_project(db, user.id)
         return [
@@ -787,6 +797,9 @@ async def get_project_trf(project_name: str, limit: int = 10, user: AuthUser = D
 async def create_project(project: ProjectCreate, user: AuthUser = Depends(get_current_user)):
     """Create a new project."""
     with db_session() as db:
+        owner = _project_owner(db, project.name)
+        if owner is not None and owner != str(user.id):
+            raise HTTPException(status_code=409, detail="Project name is already in use")
         db_project = DBProject(
             name=project.name,
             description=project.description,
@@ -831,10 +844,15 @@ async def update_project(project_name: str, project_update: ProjectUpdate, user:
         existing = dict(zip(columns, row))
 
         update_dict = project_update.model_dump(exclude_unset=True)
+        target_name = update_dict.get("name", project_name)
+        if target_name != project_name:
+            target_owner = _project_owner(db, target_name)
+            if target_owner is not None and target_owner != str(user.id):
+                raise HTTPException(status_code=409, detail="Project name is already in use")
         
         # Create a DBProject with merged values
         db_project = DBProject(
-            name=update_dict.get("name", project_name),
+            name=target_name,
             description=update_dict.get("description", existing.get("description", "")),
             status=update_dict.get("status", existing.get("status", "active")),
             priority=update_dict.get("priority", existing.get("priority", "MEDIUM")),
@@ -960,32 +978,41 @@ async def export_all_projects(user: AuthUser = Depends(get_current_user)):
             project_dict = dict(zip(columns, row))
             project_name = project_dict["name"]
             
-            # Get tasks for this project
+            # Get tasks for this project (scoped to caller)
             task_cursor = db.execute(
-                "SELECT * FROM tasks WHERE project = ?", (project_name,)
+                "SELECT * FROM tasks WHERE project = ? AND user_id = ?",
+                (project_name, user.id),
             )
             task_rows = task_cursor.fetchall()
             task_columns = [desc[0] for desc in task_cursor.description]
             tasks = [dict(zip(task_columns, t)) for t in task_rows]
             total_tasks += len(tasks)
             
-            # Get links for this project
-            links = db_get_note_links(db, project_id=project_name)
+            # Get links for this project (scoped to caller)
+            link_rows = db.execute(
+                "SELECT integration_type, external_id, title, description, created_at, last_synced "
+                "FROM note_links WHERE project_id = ? AND user_id = ? ORDER BY created_at DESC",
+                (project_name, user.id),
+            ).fetchall()
             link_dicts = [
                 {
-                    "integration_type": link.integration_type,
-                    "external_id": link.external_id,
-                    "title": link.title,
-                    "description": link.description,
-                    "created_at": link.created_at,
-                    "last_synced": link.last_synced,
+                    "integration_type": r["integration_type"],
+                    "external_id": r["external_id"],
+                    "title": r["title"],
+                    "description": r["description"],
+                    "created_at": r["created_at"],
+                    "last_synced": r["last_synced"],
                 }
-                for link in links
+                for r in link_rows
             ]
             total_links += len(link_dicts)
             
-            # Get ledger events for this project
-            events = db_list_project_events(db, project_id=project_name, limit=1000)
+            # Get ledger events for this project (scoped to caller)
+            events = [
+                evt
+                for evt in db_list_project_events(db, project_id=project_name, limit=1000)
+                if (evt.get("user_id") or "demo") == user.id
+            ]
             total_ledger += len(events)
             
             projects_data.append(
@@ -1031,8 +1058,14 @@ async def import_projects_bulk(request: ImportRequest, user: AuthUser = Depends(
                     errors.append("Skipped project with empty name")
                     continue
                 
-                # Check if project exists
-                existing = _project_exists(db, project_name, user.id)
+                # Reject cross-user project name collisions
+                owner = _project_owner(db, project_name)
+                if owner is not None and owner != str(user.id):
+                    errors.append(f"Project '{project_name}' belongs to another user")
+                    continue
+
+                # Check if project exists for this user
+                existing = owner == str(user.id)
                 
                 if existing and not request.overwrite_existing:
                     projects_skipped += 1
@@ -1045,6 +1078,7 @@ async def import_projects_bulk(request: ImportRequest, user: AuthUser = Depends(
                     status=project_data.get("status", "active"),
                     priority=project_data.get("priority", "MEDIUM"),
                     order_num=project_data.get("order_num", 0),
+                    user_id=user.id,
                 )
                 db_upsert_project(db, db_project, user_id=user.id)
                 
@@ -1094,8 +1128,8 @@ async def import_projects_bulk(request: ImportRequest, user: AuthUser = Depends(
                             db.execute(
                                 """
                                 INSERT INTO note_links (project_id, integration_type, external_id, 
-                                    title, description, created_at, last_synced)
-                                VALUES (?, ?, ?, ?, ?, ?, ?)
+                                    title, description, created_at, last_synced, user_id)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                                 """,
                                 (
                                     project_name,
@@ -1105,6 +1139,7 @@ async def import_projects_bulk(request: ImportRequest, user: AuthUser = Depends(
                                     link_data.get("description", ""),
                                     link_data.get("created_at", datetime.now().isoformat()),
                                     link_data.get("last_synced"),
+                                    user.id,
                                 ),
                             )
                             links_imported += 1
@@ -1123,6 +1158,7 @@ async def import_projects_bulk(request: ImportRequest, user: AuthUser = Depends(
                         "tasks_imported": len(project_data.get("tasks", [])),
                         "links_imported": len(project_data.get("links", [])),
                     },
+                    user_id=user.id,
                 )
                 
             except Exception as project_err:

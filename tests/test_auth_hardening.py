@@ -284,3 +284,77 @@ class TestHealthEndpoint:
 
         resp = TestClient(app).get("/api/health")
         assert resp.status_code == 200 and resp.json()["status"] in {"ok", "degraded"}
+
+
+# --------------------------------------------------------------------------
+# Cross-user project import / create / export isolation
+# --------------------------------------------------------------------------
+class TestProjectMultiUserIsolation:
+    def test_bulk_import_and_create_cannot_claim_other_users_project(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("OSDASH_JWT_SECRET", GOOD_SECRET)
+        from assistant_hub import db as hub_shim
+        from assistant_hub_gui.assistant_hub import db as hub_db
+        from backend_api import db as api_db
+        from backend_api.main import app
+        from backend_api.security import AuthUser, create_access_token
+        from fastapi.testclient import TestClient
+
+        db_file = str(tmp_path / "isolated_projects.db")
+        monkeypatch.setattr(hub_db, "DB_FILE", db_file)
+        monkeypatch.setattr(hub_shim, "DB_FILE", db_file)
+        monkeypatch.setattr(api_db, "_DB_INITIALIZED", False)
+
+        alice = AuthUser(
+            id="alice-1",
+            email="alice@example.com",
+            display_name="Alice",
+            is_admin=False,
+            environment="demo",
+            disabled=False,
+        )
+        bob = AuthUser(
+            id="bob-2",
+            email="bob@example.com",
+            display_name="Bob",
+            is_admin=False,
+            environment="demo",
+            disabled=False,
+        )
+        alice_headers = {"Authorization": f"Bearer {create_access_token(user=alice)}"}
+        bob_headers = {"Authorization": f"Bearer {create_access_token(user=bob)}"}
+
+        client = TestClient(app)
+        created = client.post(
+            "/api/projects/",
+            json={"name": "SecretRoadmap", "description": "Alice secret", "status": "active", "priority": "HIGH"},
+            headers=alice_headers,
+        )
+        assert created.status_code == 201
+
+        # Bob cannot create or bulk-import over Alice's project name
+        conflict = client.post(
+            "/api/projects/",
+            json={"name": "SecretRoadmap", "description": "Bob hijack"},
+            headers=bob_headers,
+        )
+        assert conflict.status_code == 409
+
+        imported = client.post(
+            "/api/projects/import/bulk",
+            json={
+                "projects": [{"name": "SecretRoadmap", "description": "Bob overwrite"}],
+                "overwrite_existing": True,
+            },
+            headers=bob_headers,
+        )
+        assert imported.status_code == 200
+        body = imported.json()
+        assert body["success"] is False
+        assert body["projects_imported"] == 0 and body["projects_updated"] == 0
+
+        # Alice still owns her untouched project; Bob exports nothing
+        alice_proj = client.get("/api/projects/SecretRoadmap", headers=alice_headers)
+        assert alice_proj.status_code == 200 and alice_proj.json()["description"] == "Alice secret"
+
+        bob_export = client.get("/api/projects/export/all", headers=bob_headers)
+        assert bob_export.status_code == 200 and bob_export.json()["total_projects"] == 0
