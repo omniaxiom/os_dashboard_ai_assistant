@@ -3522,17 +3522,30 @@ def db_list_project_events(
     conn: sqlite3.Connection,
     *,
     project_id: Optional[str] = None,
+    user_id: Optional[str] = None,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
     """Return recent project ledger events."""
 
     cursor = conn.cursor()
-    where = ""
+    clauses: List[str] = []
     params: List[Any] = []
+    fallback_clauses: List[str] = []
+    fallback_params: List[Any] = []
     if project_id:
-        where = "WHERE project_id = ?"
+        clauses.append("project_id = ?")
         params.append(project_id)
-    params.append(max(1, min(limit, 500)))
+        fallback_clauses.append("project_id = ?")
+        fallback_params.append(project_id)
+    if user_id is not None:
+        clauses.append("COALESCE(user_id, 'demo') = ?")
+        params.append(str(user_id))
+    safe_limit = max(1, min(limit, 1000))
+    params.append(safe_limit)
+    fallback_params.append(safe_limit)
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    fallback_where = f"WHERE {' AND '.join(fallback_clauses)}" if fallback_clauses else ""
 
     query = f"""
         SELECT id, project_id, event_type, payload, created_at, hash_prev, hash_curr, user_id
@@ -3544,16 +3557,18 @@ def db_list_project_events(
     try:
         rows = cursor.execute(query, params).fetchall()
     except sqlite3.OperationalError:
+        if user_id is not None and str(user_id) != "demo":
+            return []
         # Table/column might not exist yet on very old databases.
         fallback_query = f"""
             SELECT id, project_id, event_type, payload, created_at, hash_prev, hash_curr
             FROM project_events
-            {where}
+            {fallback_where}
             ORDER BY datetime(created_at) DESC, id DESC
             LIMIT ?
         """
         try:
-            rows = cursor.execute(fallback_query, params).fetchall()
+            rows = cursor.execute(fallback_query, fallback_params).fetchall()
         except sqlite3.OperationalError:
             return []
 

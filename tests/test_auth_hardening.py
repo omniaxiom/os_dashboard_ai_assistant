@@ -358,3 +358,16 @@ class TestProjectMultiUserIsolation:
 
         bob_export = client.get("/api/projects/export/all", headers=bob_headers)
         assert bob_export.status_code == 200 and bob_export.json()["total_projects"] == 0
+
+        # Bob creating newer projects does not crowd out Alice's ledger window
+        for idx in range(3):
+            resp_bob = client.post(
+                "/api/projects/",
+                json={"name": f"BobProj{idx}", "description": "Bob"},
+                headers=bob_headers,
+            )
+            assert resp_bob.status_code == 201
+        alice_ledger = client.get("/api/projects/ledger?limit=1", headers=alice_headers)
+        assert alice_ledger.status_code == 200
+        assert len(alice_ledger.json()) == 1
+        assert alice_ledger.json()[0]["project_id"] == "SecretRoadmap"

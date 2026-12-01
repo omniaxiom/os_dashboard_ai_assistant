@@ -525,7 +525,10 @@ def _format_summary(risk_level: str, open_tasks: int, critical_tasks: int, ledge
 
 
 def _compute_project_intelligence(
-    conn, project_id: str, tasks_map: Dict[str, List[Dict[str, Any]]]
+    conn,
+    project_id: str,
+    tasks_map: Dict[str, List[Dict[str, Any]]],
+    user_id: Optional[str] = None,
 ) -> ProjectIntelligenceResponse:
     tasks = tasks_map.get(project_id, [])
     total_tasks = len(tasks)
@@ -538,7 +541,7 @@ def _compute_project_intelligence(
     )
     completion_ratio = (total_tasks - open_tasks) / total_tasks if total_tasks else 1.0
 
-    events = db_list_project_events(conn, project_id=project_id, limit=250)
+    events = db_list_project_events(conn, project_id=project_id, user_id=user_id, limit=250)
     ledger_ok = _verify_ledger(events)
     last_event = events[0] if events else None
 
@@ -676,8 +679,7 @@ async def list_project_ledger(project: Optional[str] = None, limit: int = 50, us
         with db_session() as db:
             if project and not _project_exists(db, project, user.id):
                 raise HTTPException(status_code=404, detail="Project not found")
-            events = db_list_project_events(db, project_id=project, limit=safe_limit)
-            events = [evt for evt in events if (evt.get("user_id") or "demo") == user.id]
+            events = db_list_project_events(db, project_id=project, user_id=user.id, limit=safe_limit)
         return _serialize_events(events)
     except HTTPException:
         raise
@@ -704,7 +706,8 @@ async def list_project_intelligence(user: AuthUser = Depends(get_current_user)):
         project_rows = cursor.fetchall()
         tasks_map = _group_tasks_by_project(db, user.id)
         return [
-            _compute_project_intelligence(db, project_row["name"], tasks_map) for project_row in project_rows
+            _compute_project_intelligence(db, project_row["name"], tasks_map, user_id=user.id)
+            for project_row in project_rows
         ]
 
 
@@ -761,7 +764,7 @@ async def get_project_intelligence(project_name: str, user: AuthUser = Depends(g
         if not _project_exists(db, project_name, user.id):
             raise HTTPException(status_code=404, detail="Project not found")
         tasks_map = _group_tasks_by_project(db, user.id)
-        return _compute_project_intelligence(db, project_name, tasks_map)
+        return _compute_project_intelligence(db, project_name, tasks_map, user_id=user.id)
 
 
 @router.get("/{project_name}/trf", response_model=ProjectTRFResponse)
@@ -772,9 +775,8 @@ async def get_project_trf(project_name: str, limit: int = 10, user: AuthUser = D
         if not _project_exists(conn, project_name, user.id):
             raise HTTPException(status_code=404, detail="Project not found")
         tasks = _collect_project_tasks(conn, project_name, user.id)
-        # scope ledger events to the current user
-        events_raw = db_list_project_events(conn, project_id=project_name, limit=safe_limit)
-        events_raw = [evt for evt in events_raw if (evt.get("user_id") or "demo") == user.id]
+        # scope ledger events to the current user in SQL before LIMIT
+        events_raw = db_list_project_events(conn, project_id=project_name, user_id=user.id, limit=safe_limit)
 
     entropy, resonance, continuity = _compute_trf_scores(tasks, events_raw)
     heuristics = _build_trf_heuristics(project_name, tasks, entropy)
@@ -1007,12 +1009,8 @@ async def export_all_projects(user: AuthUser = Depends(get_current_user)):
             ]
             total_links += len(link_dicts)
             
-            # Get ledger events for this project (scoped to caller)
-            events = [
-                evt
-                for evt in db_list_project_events(db, project_id=project_name, limit=1000)
-                if (evt.get("user_id") or "demo") == user.id
-            ]
+            # Get ledger events for this project (scoped to caller in SQL before LIMIT)
+            events = db_list_project_events(db, project_id=project_name, user_id=user.id, limit=1000)
             total_ledger += len(events)
             
             projects_data.append(
