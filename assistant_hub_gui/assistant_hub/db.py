@@ -2587,6 +2587,11 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
             template_id = r["template_id"] or None
         except (KeyError, IndexError):
             template_id = None
+
+        try:
+            task_user_id = r["user_id"] or "demo"
+        except (KeyError, IndexError):
+            task_user_id = "demo"
         
         tasks.append(
             Task(
@@ -2605,6 +2610,7 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
                 time_estimated=time_estimated,
                 time_logged=time_logged,
                 template_id=template_id,
+                user_id=task_user_id,
             )
         )
 
@@ -2626,6 +2632,11 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
         except (KeyError, IndexError):
             order_num = 0
 
+        try:
+            proj_user_id = r["user_id"] or "demo"
+        except (KeyError, IndexError):
+            proj_user_id = "demo"
+
         projects.append(
             Project(
                 name=r["name"],
@@ -2633,6 +2644,7 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
                 status=r["status"] or "active",
                 priority=priority,
                 order_num=order_num,
+                user_id=proj_user_id,
             )
         )
 

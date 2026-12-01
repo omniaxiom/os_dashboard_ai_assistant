@@ -744,6 +744,8 @@ async def get_project_insights(project_name: str, user: AuthUser = Depends(get_c
         if not _project_exists(db, project_name, user.id):
             raise HTTPException(status_code=404, detail="Project not found")
         state = load_state(db)
+        state.projects = [p for p in state.projects if (getattr(p, "user_id", None) or "demo") == user.id]
+        state.tasks = [t for t in state.tasks if (getattr(t, "user_id", None) or "demo") == user.id]
 
     risk_snapshot = analyze_project_risks(state, project_name)
     forecast_snapshot = predict_project_completion(state, project_name)

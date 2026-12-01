@@ -371,3 +371,13 @@ class TestProjectMultiUserIsolation:
         assert alice_ledger.status_code == 200
         assert len(alice_ledger.json()) == 1
         assert alice_ledger.json()[0]["project_id"] == "SecretRoadmap"
+
+        # Desktop load_state() preserves Project.user_id when saving back via db_upsert_project
+        with api_db.db_session() as conn:
+            state = hub_db.load_state(conn)
+            loaded = next(p for p in state.projects if p.name == "SecretRoadmap")
+            assert loaded.user_id == "alice-1"
+            loaded.description = "Alice updated on desktop"
+            hub_db.db_upsert_project(conn, loaded)
+        alice_after = client.get("/api/projects/SecretRoadmap", headers=alice_headers)
+        assert alice_after.status_code == 200 and alice_after.json()["description"] == "Alice updated on desktop"
