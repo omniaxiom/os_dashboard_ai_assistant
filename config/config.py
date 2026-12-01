@@ -90,10 +90,14 @@ def _env_int(key: str, default: int) -> int:
 def _fetch_db_key(meta_key: str) -> Optional[str]:
     """Try to fetch a key from the database."""
     try:
+        db_path = Path(os.environ["ASSISTANT_HUB_DB"]).expanduser() if "ASSISTANT_HUB_DB" in os.environ else (
+            PROJECT_ROOT / "assistant_hub_gui" / "assistant_hub" / "assistant_hub.db"
+        )
+        if not db_path.exists():
+            return None
         # Delayed import to avoid circular dependencies
         from assistant_hub.db import init_db, get_meta
-        # Use existing DB path if possible
-        conn = init_db(DB_PATH)
+        conn = init_db(db_path)
         val = get_meta(conn, meta_key)
         conn.close()
         return val

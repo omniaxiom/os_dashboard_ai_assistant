@@ -118,6 +118,7 @@ class Task:
     time_estimated: Optional[int] = None  # Estimated time in minutes
     time_logged: Optional[int] = None  # Logged time in minutes
     template_id: Optional[str] = None  # Reference to task template
+    user_id: Optional[str] = None
 
 
 @dataclass
@@ -127,6 +128,7 @@ class Project:
     status: str = "active"
     priority: str = "MEDIUM"
     order_num: int = 0
+    user_id: Optional[str] = None
 
 
 @dataclass
@@ -2585,6 +2587,11 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
             template_id = r["template_id"] or None
         except (KeyError, IndexError):
             template_id = None
+
+        try:
+            task_user_id = r["user_id"] or "demo"
+        except (KeyError, IndexError):
+            task_user_id = "demo"
         
         tasks.append(
             Task(
@@ -2603,6 +2610,7 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
                 time_estimated=time_estimated,
                 time_logged=time_logged,
                 template_id=template_id,
+                user_id=task_user_id,
             )
         )
 
@@ -2624,6 +2632,11 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
         except (KeyError, IndexError):
             order_num = 0
 
+        try:
+            proj_user_id = r["user_id"] or "demo"
+        except (KeyError, IndexError):
+            proj_user_id = "demo"
+
         projects.append(
             Project(
                 name=r["name"],
@@ -2631,6 +2644,7 @@ def load_state(conn: sqlite3.Connection) -> AssistantState:
                 status=r["status"] or "active",
                 priority=priority,
                 order_num=order_num,
+                user_id=proj_user_id,
             )
         )
 
@@ -2780,12 +2794,24 @@ def db_upsert_project(conn: sqlite3.Connection, proj: Optional[Project] = None, 
     if "order_num" not in columns:
         c.execute("ALTER TABLE projects ADD COLUMN order_num INTEGER DEFAULT 0")
         conn.commit()
+    if "user_id" not in columns:
+        c.execute("ALTER TABLE projects ADD COLUMN user_id TEXT DEFAULT 'demo'")
+        conn.commit()
 
     if proj is None:
         proj = Project(**kwargs)
 
-    # Default user_id fallback for older callers
-    user_id = getattr(proj, "user_id", None) or kwargs.get("user_id") or "demo"
+    explicit_user_id = getattr(proj, "user_id", None) or kwargs.get("user_id")
+
+    c.execute("SELECT user_id FROM projects WHERE name = ?", (proj.name,))
+    existing_row = c.fetchone()
+    if existing_row is not None:
+        existing_owner = str(existing_row[0] or "demo")
+        if explicit_user_id is not None and existing_owner != str(explicit_user_id):
+            raise PermissionError(f"Project '{proj.name}' belongs to another user")
+        user_id = str(explicit_user_id) if explicit_user_id is not None else existing_owner
+    else:
+        user_id = str(explicit_user_id or "demo")
 
     c.execute(
         """
@@ -2797,6 +2823,7 @@ def db_upsert_project(conn: sqlite3.Connection, proj: Optional[Project] = None, 
             priority = excluded.priority,
             order_num = excluded.order_num,
             user_id = excluded.user_id
+        WHERE projects.user_id = excluded.user_id OR projects.user_id IS NULL
         """,
         (proj.name, proj.description, proj.status, proj.priority, proj.order_num, user_id),
     )
@@ -2831,6 +2858,11 @@ def db_insert_task(conn: sqlite3.Connection, t: Optional[Task] = None, **kwargs)
         )
     user_id = getattr(t, "user_id", None) or kwargs.get("user_id") or "demo"
     c = conn.cursor()
+    c.execute("PRAGMA table_info(tasks)")
+    task_cols = [row[1] for row in c.fetchall()]
+    if "user_id" not in task_cols:
+        c.execute("ALTER TABLE tasks ADD COLUMN user_id TEXT DEFAULT 'demo'")
+        conn.commit()
     c.execute(
         """
         INSERT INTO tasks
@@ -3504,17 +3536,30 @@ def db_list_project_events(
     conn: sqlite3.Connection,
     *,
     project_id: Optional[str] = None,
+    user_id: Optional[str] = None,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
     """Return recent project ledger events."""
 
     cursor = conn.cursor()
-    where = ""
+    clauses: List[str] = []
     params: List[Any] = []
+    fallback_clauses: List[str] = []
+    fallback_params: List[Any] = []
     if project_id:
-        where = "WHERE project_id = ?"
+        clauses.append("project_id = ?")
         params.append(project_id)
-    params.append(max(1, min(limit, 500)))
+        fallback_clauses.append("project_id = ?")
+        fallback_params.append(project_id)
+    if user_id is not None:
+        clauses.append("COALESCE(user_id, 'demo') = ?")
+        params.append(str(user_id))
+    safe_limit = max(1, min(limit, 1000))
+    params.append(safe_limit)
+    fallback_params.append(safe_limit)
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    fallback_where = f"WHERE {' AND '.join(fallback_clauses)}" if fallback_clauses else ""
 
     query = f"""
         SELECT id, project_id, event_type, payload, created_at, hash_prev, hash_curr, user_id
@@ -3526,16 +3571,18 @@ def db_list_project_events(
     try:
         rows = cursor.execute(query, params).fetchall()
     except sqlite3.OperationalError:
+        if user_id is not None and str(user_id) != "demo":
+            return []
         # Table/column might not exist yet on very old databases.
         fallback_query = f"""
             SELECT id, project_id, event_type, payload, created_at, hash_prev, hash_curr
             FROM project_events
-            {where}
+            {fallback_where}
             ORDER BY datetime(created_at) DESC, id DESC
             LIMIT ?
         """
         try:
-            rows = cursor.execute(fallback_query, params).fetchall()
+            rows = cursor.execute(fallback_query, fallback_params).fetchall()
         except sqlite3.OperationalError:
             return []
 

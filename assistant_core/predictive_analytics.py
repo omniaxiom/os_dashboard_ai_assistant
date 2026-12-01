@@ -21,7 +21,10 @@ from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.preprocessing import StandardScaler, LabelEncoder
 from sklearn.model_selection import train_test_split, cross_val_score
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-import xgboost as xgb
+try:
+    import xgboost as xgb
+except Exception:  # pragma: no cover - optional native OpenMP runtime (libomp)
+    xgb = None  # type: ignore[assignment]
 from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.seasonal import seasonal_decompose
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
@@ -453,7 +456,11 @@ class AdvancedPredictiveAnalytics:
                 n_estimators=100, random_state=42
             ),
             ModelType.GRADIENT_BOOSTING: GradientBoostingRegressor(random_state=42),
-            ModelType.XGBOOST: xgb.XGBRegressor(random_state=42),
+            ModelType.XGBOOST: (
+                xgb.XGBRegressor(random_state=42)
+                if xgb is not None
+                else GradientBoostingRegressor(random_state=42)
+            ),
         }
 
         # Add time series models for temporal predictions

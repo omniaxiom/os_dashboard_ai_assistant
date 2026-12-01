@@ -34,22 +34,36 @@ def client():
 @pytest.fixture
 def unique_user_data():
     """Generate unique user data for testing."""
-    timestamp = datetime.now().timestamp()
     unique_id = str(uuid.uuid4())[:8]
     return {
         "username": f"testuser_{unique_id}",
-        "email": f"test_{unique_id}@test.local",
+        "email": f"testuser_{unique_id}@osdashboard.io",
         "password": "testpassword123",
         "full_name": f"Test User {unique_id}"
     }
 
 
 @pytest.fixture
-def test_credentials():
-    """Generate test credentials for login."""
+def test_credentials(client: TestClient):
+    """Create a registered user via /api/auth/signup and return login credentials."""
+    unique_id = str(uuid.uuid4())[:8]
+    username = f"loginuser_{unique_id}"
+    email = f"{username}@osdashboard.io"
+    password = "testpassword123"
+    resp = client.post(
+        "/api/auth/signup",
+        json={
+            "email": email,
+            "password": password,
+            "display_name": username,
+            "environment": "demo",
+        },
+    )
+    assert resp.status_code in (200, 201), resp.text
     return {
-        "username": "admin",
-        "password": "admin123"
+        "username": username,
+        "email": email,
+        "password": password,
     }
 
 
@@ -61,18 +75,18 @@ class TestSignup:
         response = client.post(
             "/api/auth/signup",
             json={
-                "username": unique_user_data["username"],
+                "display_name": unique_user_data["username"],
                 "email": unique_user_data["email"],
                 "password": unique_user_data["password"],
-                "full_name": unique_user_data["full_name"]
             }
         )
         
         assert response.status_code in [200, 201], f"Expected 200/201, got {response.status_code}: {response.text}"
         data = response.json()
-        assert "id" in data or "username" in data or "email" in data
-        if "email" in data:
-            assert data["email"] == unique_user_data["email"]
+        assert "access_token" in data or "user" in data or "id" in data
+        user_obj = data.get("user", data)
+        if "email" in user_obj:
+            assert user_obj["email"] == unique_user_data["email"]
     
     def test_signup_duplicate_email(self, client: TestClient, unique_user_data: dict):
         """Test signup with duplicate email fails."""
@@ -109,7 +123,7 @@ class TestSignup:
         response = client.post(
             "/api/auth/signup",
             json={
-                "email": "test@test.local"
+                "email": "test@osdashboard.io"
                 # Missing password, username
             }
         )
@@ -140,7 +154,7 @@ class TestSignup:
             "/api/auth/signup",
             json={
                 "username": f"testuser_{unique_id}",
-                "email": f"test_{unique_id}@test.local",
+                "email": f"test_{unique_id}@osdashboard.io",
                 "password": "123",  # Too short
                 "full_name": "Test User"
             }

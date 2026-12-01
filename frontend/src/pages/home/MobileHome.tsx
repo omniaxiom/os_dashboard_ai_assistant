@@ -8,7 +8,7 @@ import {
   Mic,
   Smartphone,
   Sparkles,
-  Touch,
+  Pointer as Touch,
   Zap,
 } from 'lucide-react'
 import { usePlatform } from '../../hooks/usePlatform'

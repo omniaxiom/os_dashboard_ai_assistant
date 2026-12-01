@@ -8,6 +8,10 @@ on:
 
 env:
   PYTHON_VERSION: '3.11'
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: 'utf-8'
+  # Throwaway value for tests only; the backend refuses to start without one.
+  OSDASH_JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else-0123456789
   NODE_VERSION: '20'
 
 jobs:
@@ -43,9 +47,8 @@ jobs:
         pip install -r requirements.txt
     
     - name: Run unit tests (unittest discovery)
-      continue-on-error: true
       run: |
-        python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | head -100 || echo "No unittest tests found or tests failed (continuing for smoke checks)"
+        python -m unittest discover -s tests -p "test_*.py" -v
     
     - name: Run import/smoke sanity check
       run: |
@@ -61,11 +64,9 @@ jobs:
             sys.exit(1)
         "
     
-    - name: Run pytest if available
-      continue-on-error: true
+    - name: Run pytest
       run: |
-        pip install pytest pytest-asyncio || true
-        python -m pytest tests/ -v --tb=short -x --maxfail=5 2>&1 | head -200 || echo "Pytest completed with errors (continuing)"
+        python -m pytest tests/ -v --tb=short
 
   frontend_build:
     name: Frontend Build
@@ -100,12 +101,11 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
     
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
-    
     - name: Start services with docker compose
       run: |
-        docker compose up -d --profile default
+        mkdir -p data logs file_cache
+        chmod 777 data logs file_cache
+        docker compose --profile default up -d --build app
     
     - name: Wait for API to be ready
       run: |
@@ -121,7 +121,7 @@ jobs:
           elapsed=$((elapsed + 5))
         done
         echo "✗ API did not become healthy within ${timeout}s"
-        docker compose logs app
+        docker compose --profile default logs app
         exit 1
     
     - name: Health check
@@ -129,7 +129,7 @@ jobs:
         response=$(curl -sf http://localhost:8000/health || curl -sf http://localhost:8000/api/health || echo "FAILED")
         if [ "$response" = "FAILED" ]; then
           echo "✗ Health check failed"
-          docker compose logs app
+          docker compose --profile default logs app
           exit 1
         fi
         echo "✓ Health check passed"
@@ -138,7 +138,7 @@ jobs:
     - name: Stop services
       if: always()
       run: |
-        docker compose down -v
+        docker compose --profile default down -v
 
   debian_parity_smoke:
     name: Debian Parity Smoke Test
@@ -152,27 +152,20 @@ jobs:
     - name: Run Debian container smoke test
       run: |
         docker run --rm \
+          -e OSDASH_JWT_SECRET="$OSDASH_JWT_SECRET" \
+          -e PYTHONUTF8=1 \
           -v "$PWD:/workspace" \
           -w /workspace \
-          debian:stable-slim \
+          debian:bookworm-slim \
           bash -c "
           set -euo pipefail
           apt-get update -qq
-          apt-get install -y -qq python3 python3-pip python3-venv curl >/dev/null
+          apt-get install -y -qq python3 python3-pip python3-venv curl libgomp1 >/dev/null
           python3 -m venv /tmp/venv
           source /tmp/venv/bin/activate
           pip install --upgrade pip --quiet
           pip install -r requirements.txt --quiet
-          python3 -c '
-          import sys
-          try:
-              import backend_api
-              import assistant_core
-              print(\"✓ Debian imports successful\")
-          except ImportError as e:
-              print(f\"✗ Import error: {e}\")
-              sys.exit(1)
-          '
+          python3 -c 'import backend_api, assistant_core; print(\"✓ Debian imports successful\")'
           echo '✓ Debian parity smoke test passed'
           "
 

@@ -1,5 +1,5 @@
 # OS Dashboard AI Assistant Dockerfile
-FROM python:3.11-slim
+FROM python:3.11-slim-bookworm
 
 # Set build arguments
 ARG BUILD_DATE
@@ -66,7 +66,6 @@ RUN apt-get update && apt-get install -y \
     libsm6 \
     libxext6 \
     libgomp1 \
-    libgthread-2.0-0 \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
@@ -96,8 +95,8 @@ RUN mkdir -p \
     /app/workflows \
     && chown -R osdashboard:osdashboard /app
 
-# Install the application in development mode (for easier debugging)
-RUN pip install --no-cache-dir -e .
+# Install the application in development mode (dependencies already installed from requirements.txt)
+RUN pip install --no-cache-dir --no-deps -e .
 
 # Switch to non-root user
 USER osdashboard

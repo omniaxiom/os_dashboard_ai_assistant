@@ -159,6 +159,7 @@ class MasterOrchestrator:
                 self.log(f"  ⚠️  Cannot access {current}: {e}", "WARN")
                 continue
         
+        self.projects = {project.name: project for project in projects}
         self.log(f"✅ Discovered {len(projects)} projects")
         return projects
     
@@ -239,7 +240,7 @@ class MasterOrchestrator:
                     line = line.strip()
                     
                     # Match TODO patterns
-                    if any(marker in line.lower() for marker in ["- [ ]", "todo:", "fixme:", "hack:"]):
+                    if any(marker in line.lower() for marker in ["- [ ]", "- [x]", "todo:", "fixme:", "hack:"]):
                         priority = "normal"
                         
                         # Determine priority
