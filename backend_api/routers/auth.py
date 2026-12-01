@@ -89,7 +89,7 @@ async def _ensure_demo_users() -> None:
     Seeding is insert-only: existing accounts are never modified, so a changed
     password, a revoked admin flag or a disabled account survives a restart.
     """
-    admin_email = os.getenv("OSDASH_BOOTSTRAP_ADMIN_EMAIL", "admin@demo.local").strip().lower()
+    admin_email = (os.getenv("OSDASH_BOOTSTRAP_ADMIN_EMAIL") or "").strip().lower() or "admin@demo.local"
     admin_password = seed_password_from_env("OSDASH_BOOTSTRAP_ADMIN_PASSWORD")
     user_password = seed_password_from_env("OSDASH_DEMO_USER_PASSWORD")
     if not admin_password and not user_password:

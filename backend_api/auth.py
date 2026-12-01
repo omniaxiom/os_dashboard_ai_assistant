@@ -205,10 +205,14 @@ def init_user_db():
                 cursor.execute("SELECT id FROM users WHERE username = ?", ("admin",))
                 if not cursor.fetchone():
                     hashed = pwd_context.hash(admin_password)
+                    admin_email = (
+                        (os.getenv("OSDASH_BOOTSTRAP_ADMIN_EMAIL") or "").strip().lower()
+                        or "admin@osdashboard.ai"
+                    )
                     cursor.execute("""
                         INSERT INTO users (username, email, hashed_password, full_name, role)
                         VALUES (?, ?, ?, ?, ?)
-                    """, ("admin", os.getenv("OSDASH_BOOTSTRAP_ADMIN_EMAIL", "admin@osdashboard.ai"),
+                    """, ("admin", admin_email,
                           hashed, "System Administrator", "admin"))
                     logger.info("Bootstrap admin user 'admin' created from environment")
             

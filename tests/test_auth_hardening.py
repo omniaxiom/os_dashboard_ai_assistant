@@ -143,6 +143,17 @@ class TestInitUserDb:
         auth_mod.init_user_db()
         assert self._usernames(auth_mod.DB_PATH) == []
 
+    def test_empty_bootstrap_admin_email_falls_back_to_default(self, auth_mod, monkeypatch):
+        monkeypatch.setenv("OSDASH_BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-pass-" + "z" * 12)
+        monkeypatch.setenv("OSDASH_BOOTSTRAP_ADMIN_EMAIL", "   ")
+        auth_mod.init_user_db()
+        conn = sqlite3.connect(auth_mod.DB_PATH)
+        try:
+            (email,) = conn.execute("SELECT email FROM users WHERE username='admin'").fetchone()
+        finally:
+            conn.close()
+        assert email == "admin@osdashboard.ai"
+
 
 # --------------------------------------------------------------------------
 # Router-level demo seeding (backend_api/routers/auth.py)
@@ -230,6 +241,13 @@ class TestEnsureDemoUsers:
         monkeypatch.setenv("OSDASH_DEMO_USER_PASSWORD", "short")
         await self._seed()
         assert not [e for e in self._emails(hub) if e.endswith("@demo.local")]
+
+    @pytest.mark.asyncio
+    async def test_empty_bootstrap_admin_email_falls_back_to_default(self, hub, monkeypatch):
+        monkeypatch.setenv("OSDASH_BOOTSTRAP_ADMIN_PASSWORD", "admin-seed-pass-" + "a" * 8)
+        monkeypatch.setenv("OSDASH_BOOTSTRAP_ADMIN_EMAIL", "")
+        await self._seed()
+        assert "admin@demo.local" in self._emails(hub)
 
 
 # --------------------------------------------------------------------------
