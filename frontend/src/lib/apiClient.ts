@@ -7,8 +7,11 @@ export function getAccessToken(): string | null {
   if (typeof window !== 'undefined') {
     try {
       const storage = window.localStorage
-      const stored = storage?.getItem(ACCESS_TOKEN_KEY)
-      if (stored) return stored
+      if (storage) {
+        const stored = storage.getItem(ACCESS_TOKEN_KEY)
+        memoryToken = stored
+        return stored
+      }
     } catch {
       // Ignore storage access errors in restricted contexts
     }

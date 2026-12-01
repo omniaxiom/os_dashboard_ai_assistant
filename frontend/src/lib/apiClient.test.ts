@@ -35,4 +35,11 @@ describe('apiClient URL normalization', () => {
       }
     }
   })
+
+  it('treats cleared localStorage as authoritative on logout', () => {
+    setAccessToken('session-token-456')
+    expect(getAccessToken()).toBe('session-token-456')
+    window.localStorage.removeItem('access_token')
+    expect(getAccessToken()).toBeNull()
+  })
 })
