@@ -22,6 +22,7 @@ if str(parent_dir) not in sys.path:
 
 from assistant_hub_gui.assistant_hub.db import (  # pylint: disable=wrong-import-position
     db_delete_project,
+    db_get_note_links,
     db_list_project_events,
     db_record_project_event,
     db_upsert_project,
@@ -664,7 +665,7 @@ async def list_project_ledger(project: Optional[str] = None, limit: int = 50, us
     try:
         safe_limit = max(1, min(limit, 500))
         with db_session() as db:
-            if project and not _project_exists(db, project):
+            if project and not _project_exists(db, project, user.id):
                 raise HTTPException(status_code=404, detail="Project not found")
             events = db_list_project_events(db, project_id=project, limit=safe_limit)
         return _serialize_events(events)
@@ -838,6 +839,7 @@ async def update_project(project_name: str, project_update: ProjectUpdate, user:
             status=update_dict.get("status", existing.get("status", "active")),
             priority=update_dict.get("priority", existing.get("priority", "MEDIUM")),
             order_num=update_dict.get("order_num", existing.get("order_num", 0)),
+            user_id=user.id,
         )
 
         db_upsert_project(db, db_project)
@@ -941,11 +943,11 @@ class ImportResult(BaseModel):
 
 
 @router.get("/export/all", response_model=ExportResponse)
-async def export_all_projects():
+async def export_all_projects(user: AuthUser = Depends(get_current_user)):
     """Export all projects with their tasks, links, and ledger events."""
     with db_session() as db:
-        # Get all projects
-        cursor = db.execute("SELECT * FROM projects ORDER BY order_num, name")
+        # Get all projects belonging to the current user
+        cursor = db.execute("SELECT * FROM projects WHERE user_id = ? ORDER BY order_num, name", (user.id,))
         project_rows = cursor.fetchall()
         columns = [desc[0] for desc in cursor.description]
         
@@ -1012,7 +1014,7 @@ async def export_all_projects():
 
 
 @router.post("/import/bulk", response_model=ImportResult)
-async def import_projects_bulk(request: ImportRequest):
+async def import_projects_bulk(request: ImportRequest, user: AuthUser = Depends(get_current_user)):
     """Import multiple projects with their associated data."""
     errors: List[str] = []
     projects_imported = 0
@@ -1030,7 +1032,7 @@ async def import_projects_bulk(request: ImportRequest):
                     continue
                 
                 # Check if project exists
-                existing = _project_exists(db, project_name)
+                existing = _project_exists(db, project_name, user.id)
                 
                 if existing and not request.overwrite_existing:
                     projects_skipped += 1
@@ -1044,7 +1046,7 @@ async def import_projects_bulk(request: ImportRequest):
                     priority=project_data.get("priority", "MEDIUM"),
                     order_num=project_data.get("order_num", 0),
                 )
-                db_upsert_project(db, db_project)
+                db_upsert_project(db, db_project, user_id=user.id)
                 
                 if existing:
                     projects_updated += 1
@@ -1060,8 +1062,8 @@ async def import_projects_bulk(request: ImportRequest):
                                 """
                                 INSERT INTO tasks (title, project, status, priority, due_date, 
                                     notes, owner, created_at, depends_on, recurrence_pattern,
-                                    recurrence_end, time_estimated, time_logged, template_id)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    recurrence_end, time_estimated, time_logged, template_id, user_id)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                 """,
                                 (
                                     task_data.get("title", "Imported Task"),
@@ -1078,6 +1080,7 @@ async def import_projects_bulk(request: ImportRequest):
                                     task_data.get("time_estimated"),
                                     task_data.get("time_logged"),
                                     task_data.get("template_id"),
+                                    user.id,
                                 ),
                             )
                             tasks_imported += 1

@@ -118,6 +118,7 @@ class Task:
     time_estimated: Optional[int] = None  # Estimated time in minutes
     time_logged: Optional[int] = None  # Logged time in minutes
     template_id: Optional[str] = None  # Reference to task template
+    user_id: Optional[str] = None
 
 
 @dataclass
@@ -127,6 +128,7 @@ class Project:
     status: str = "active"
     priority: str = "MEDIUM"
     order_num: int = 0
+    user_id: Optional[str] = None
 
 
 @dataclass
@@ -2780,6 +2782,9 @@ def db_upsert_project(conn: sqlite3.Connection, proj: Optional[Project] = None, 
     if "order_num" not in columns:
         c.execute("ALTER TABLE projects ADD COLUMN order_num INTEGER DEFAULT 0")
         conn.commit()
+    if "user_id" not in columns:
+        c.execute("ALTER TABLE projects ADD COLUMN user_id TEXT DEFAULT 'demo'")
+        conn.commit()
 
     if proj is None:
         proj = Project(**kwargs)
@@ -2831,6 +2836,11 @@ def db_insert_task(conn: sqlite3.Connection, t: Optional[Task] = None, **kwargs)
         )
     user_id = getattr(t, "user_id", None) or kwargs.get("user_id") or "demo"
     c = conn.cursor()
+    c.execute("PRAGMA table_info(tasks)")
+    task_cols = [row[1] for row in c.fetchall()]
+    if "user_id" not in task_cols:
+        c.execute("ALTER TABLE tasks ADD COLUMN user_id TEXT DEFAULT 'demo'")
+        conn.commit()
     c.execute(
         """
         INSERT INTO tasks

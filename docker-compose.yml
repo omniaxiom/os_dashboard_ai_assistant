@@ -17,6 +17,7 @@ services:
       - "8000:8000"
     environment:
       - ENVIRONMENT=development
+      - OSDASH_JWT_SECRET=${OSDASH_JWT_SECRET:-}
       - DATABASE_URL=postgresql://postgres:osdashboard123@postgres:5432/osdashboard
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO

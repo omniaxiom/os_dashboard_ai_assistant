@@ -35,7 +35,7 @@ jobs:
       run: python build-executable.py
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: os-dashboard-windows
         path: dist/OS_Dashboard_AI_Assistant/
@@ -74,7 +74,7 @@ jobs:
           "dist/OS_Dashboard_AI_Assistant/"
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: os-dashboard-macos
         path: |
@@ -157,7 +157,7 @@ EOF
         ./appimagetool AppDir OS-Dashboard-AI-Assistant.AppImage
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: os-dashboard-linux
         path: |
@@ -170,7 +170,7 @@ EOF
     if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
     steps:
     - name: Download all artifacts
-      uses: actions/download-artifact@v3
+      uses: actions/download-artifact@v4
 
     - name: Create release archives
       run: |

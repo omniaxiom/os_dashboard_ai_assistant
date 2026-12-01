@@ -61,8 +61,9 @@ class TestConfigUtilities(unittest.TestCase):
 class TestAPISettings(unittest.TestCase):
     """Test APISettings dataclass."""
 
+    @patch('config.config._fetch_db_key', return_value=None)
     @patch.dict(os.environ, {}, clear=True)
-    def test_initialization_defaults(self):
+    def test_initialization_defaults(self, _mock_db):
         """Test APISettings initialization with defaults."""
         settings = APISettings()
 

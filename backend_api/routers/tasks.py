@@ -13,6 +13,7 @@ from assistant_hub_gui.assistant_hub.db import (
     db_update_task,
     db_delete_task,
     Task,
+    PERSONAS,
     STATUS_OPTIONS,
     PRIORITY_OPTIONS,
     db_record_project_event,
@@ -173,7 +174,8 @@ async def create_task(task: TaskCreate, user: AuthUser = Depends(get_current_use
         raise HTTPException(status_code=400, detail=f"Invalid priority. Must be one of {PRIORITY_OPTIONS}")
     
     is_admin = getattr(user, 'is_admin', False)
-    effective_owner = task.owner if (is_admin and task.owner) else user.id
+    allowed_personas = set(PERSONAS) | {"Chris", "AIC", "Aria", "Sora"}
+    effective_owner = task.owner if (task.owner and (is_admin or task.owner in allowed_personas)) else user.id
 
     with db_session() as db:
         db_task = Task(
@@ -228,6 +230,8 @@ async def update_task(task_id: int, task_update: TaskUpdate, user: AuthUser = De
         row = cursor.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Task not found")
+        columns = [description[0] for description in cursor.description]
+        existing = dict(zip(columns, row))
         
         # Create Task object with merged values
         db_task = Task(
