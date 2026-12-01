@@ -30,31 +30,54 @@ export function setAccessToken(token: string | null): void {
   }
 }
 
-export function apiPath(path: string): string {
+function readConfiguredApiBase(): string {
+  const raw =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE) ||
+    ''
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  return trimmed || '/api'
+}
+
+export function resolveApiOrigin(apiBase: string = readConfiguredApiBase()): string {
+  if (apiBase.startsWith('http://') || apiBase.startsWith('https://')) {
+    return apiBase.replace(/\/api$/i, '')
+  }
+  return ''
+}
+
+export function apiPath(path: string, apiBase: string = readConfiguredApiBase()): string {
   const trimmed = path.trim()
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     return trimmed
   }
+  const base = (apiBase.trim().replace(/\/+$/, '') || '/api')
   const normalized = trimmed.replace(/^\/+/, '')
-  if (normalized === 'api' || normalized.startsWith('api/')) {
-    return `/${normalized}`
-  }
-  return `/api/${normalized}`
+  const suffix =
+    normalized === 'api'
+      ? ''
+      : normalized.startsWith('api/')
+        ? normalized.slice(4)
+        : normalized
+  return suffix ? `${base}/${suffix}` : base
 }
 
-const baseURL =
-  (typeof import.meta !== 'undefined' &&
-    (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE) ||
-  ''
+const configuredApiBase = readConfiguredApiBase()
 
 const apiClient: AxiosInstance = axios.create({
-  baseURL,
+  baseURL: resolveApiOrigin(configuredApiBase),
   headers: {
     'Content-Type': 'application/json',
   },
 })
 
 apiClient.interceptors.request.use((config) => {
+  if (config.url && config.url.startsWith('/api/') && configuredApiBase !== '/api') {
+    config.url = `${configuredApiBase}/${config.url.slice(5)}`
+    if (config.url.startsWith('http://') || config.url.startsWith('https://')) {
+      config.baseURL = ''
+    }
+  }
   const token = getAccessToken()
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`
