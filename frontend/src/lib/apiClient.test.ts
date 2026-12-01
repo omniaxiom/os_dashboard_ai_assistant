@@ -7,6 +7,7 @@ describe('apiClient URL normalization', () => {
     const client = axios.create({ baseURL: resolveApiOrigin('/api') })
     expect(client.getUri({ url: apiPath('auth/login', '/api') })).toBe('/api/auth/login')
     expect(client.getUri({ url: apiPath('/api/auth/login', '/api') })).toBe('/api/auth/login')
+    expect(client.getUri({ url: apiPath('auth/login', '/api/v1') })).toBe('/api/v1/auth/login')
   })
 
   it('avoids /api/api duplication when VITE_API_BASE is an absolute /api URL', () => {

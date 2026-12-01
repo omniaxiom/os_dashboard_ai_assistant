@@ -79,12 +79,6 @@ const apiClient: AxiosInstance = axios.create({
 })
 
 apiClient.interceptors.request.use((config) => {
-  if (config.url && config.url.startsWith('/api/') && configuredApiBase !== '/api') {
-    config.url = `${configuredApiBase}/${config.url.slice(5)}`
-    if (config.url.startsWith('http://') || config.url.startsWith('https://')) {
-      config.baseURL = ''
-    }
-  }
   const token = getAccessToken()
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`
