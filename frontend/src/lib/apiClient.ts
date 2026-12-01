@@ -4,9 +4,10 @@ const ACCESS_TOKEN_KEY = 'access_token'
 let memoryToken: string | null = null
 
 export function getAccessToken(): string | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
+  if (typeof window !== 'undefined') {
     try {
-      const stored = window.localStorage.getItem(ACCESS_TOKEN_KEY)
+      const storage = window.localStorage
+      const stored = storage?.getItem(ACCESS_TOKEN_KEY)
       if (stored) return stored
     } catch {
       // Ignore storage access errors in restricted contexts
@@ -17,12 +18,15 @@ export function getAccessToken(): string | null {
 
 export function setAccessToken(token: string | null): void {
   memoryToken = token
-  if (typeof window !== 'undefined' && window.localStorage) {
+  if (typeof window !== 'undefined') {
     try {
-      if (token) {
-        window.localStorage.setItem(ACCESS_TOKEN_KEY, token)
-      } else {
-        window.localStorage.removeItem(ACCESS_TOKEN_KEY)
+      const storage = window.localStorage
+      if (storage) {
+        if (token) {
+          storage.setItem(ACCESS_TOKEN_KEY, token)
+        } else {
+          storage.removeItem(ACCESS_TOKEN_KEY)
+        }
       }
     } catch {
       // Ignore storage access errors in restricted contexts
